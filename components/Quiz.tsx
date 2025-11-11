@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import Image from "next/image";
 
@@ -37,6 +37,8 @@ export default function Quiz() {
   const [result, setResult] = useState<{ path: string; summary: string[] } | null>(null);
   const [lead, setLead] = useState({ name: "", email: "", phone: "", consent: false });
   const [submitting, setSubmitting] = useState(false);
+  const [done, setDone] = useState(false);
+  const submittingRef = useRef(false);
 
   const current = QUESTIONS[step];
   const progress = useMemo(() => Math.round((step / QUESTIONS.length) * 100), [step]);
@@ -81,16 +83,22 @@ export default function Quiz() {
   }
 
   async function submitLead() {
+    if (submittingRef.current || done) return;
     const parse = LeadSchema.safeParse(lead);
     if (!parse.success) return;
+
+    submittingRef.current = true;
     setSubmitting(true);
-    await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, result, lead })
-    });
-    setSubmitting(false);
-    setResult({ path: result?.path || "submitted", summary: ["Thanks. Our events team will contact you shortly."] });
+    try {
+      await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers, result, lead })
+      });
+      setDone(true);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   if (result) {
@@ -107,6 +115,7 @@ export default function Quiz() {
             </h1>
             <p className="mt-2 text-sm text-neutral-600">Based on your answers. Not formal advice.</p>
           </div>
+
           <div className="px-6 py-6 space-y-4">
             <ul className="space-y-2">
               {result.summary.map((s, i) => (
@@ -116,21 +125,36 @@ export default function Quiz() {
                 </li>
               ))}
             </ul>
-            <div className="mt-6 rounded-2xl border p-6 space-y-4">
-              <h2 className="text-lg font-medium text-[#306f98]">Request a free consultation</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <input className="rounded-xl border px-4 py-3" placeholder="Name" value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} />
-                <input className="rounded-xl border px-4 py-3" placeholder="Email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} />
-                <input className="rounded-xl border px-4 py-3 md:col-span-2" placeholder="Phone" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} />
+
+            {!done ? (
+              <div className="mt-6 rounded-2xl border p-6 space-y-4">
+                <h2 className="text-lg font-medium text-[#306f98]">Request a free consultation</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <input className="rounded-xl border px-4 py-3" placeholder="Name" value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} />
+                  <input className="rounded-xl border px-4 py-3" placeholder="Email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} />
+                  <input className="rounded-xl border px-4 py-3 md:col-span-2" placeholder="Phone" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} />
+                </div>
+                <label className="flex items-center gap-3 text-sm">
+                  <input type="checkbox" checked={lead.consent} onChange={(e) => setLead({ ...lead, consent: e.target.checked })} />
+                  <span>I agree to be contacted by phone, email, or SMS.</span>
+                </label>
+                <button
+                  disabled={submitting}
+                  onClick={submitLead}
+                  className={`w-full rounded-xl px-6 py-4 text-white ${submitting ? "bg-[#306f98]/60 cursor-not-allowed" : "bg-[#306f98]"}`}
+                >
+                  {submitting ? "Submitting..." : "Request free consultation"}
+                </button>
               </div>
-              <label className="flex items-center gap-3 text-sm">
-                <input type="checkbox" checked={lead.consent} onChange={(e) => setLead({ ...lead, consent: e.target.checked })} />
-                <span>I agree to be contacted by phone, email, or SMS.</span>
-              </label>
-              <button disabled={submitting} onClick={submitLead} className="w-full rounded-xl bg-[#306f98] px-6 py-4 text-white">
-                {submitting ? "Submitting..." : "Request free consultation"}
-              </button>
-            </div>
+            ) : (
+              <div className="mt-6 rounded-2xl border p-8 text-center">
+                <div className="mx-auto mb-4 h-14 w-14 rounded-full bg-emerald-100 grid place-items-center">
+                  <span className="text-xl">✅</span>
+                </div>
+                <div className="text-lg font-medium text-[#306f98]">All set — request received!</div>
+                <div className="mt-1 text-sm text-neutral-600">A confirmation was sent to {lead.email}. Our events team will contact you shortly.</div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -202,3 +226,4 @@ export default function Quiz() {
     </div>
   );
 }
+
